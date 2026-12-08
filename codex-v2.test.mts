@@ -86,11 +86,11 @@ describe("familyOf", () => {
   })
 
   test("maps families to their native SDK", () => {
-    expect(packageOf("gpt-5.6-sol")).toBe("aisdk:@ai-sdk/openai@3.0.113")
-    expect(packageOf("claude-opus-5")).toBe("aisdk:@ai-sdk/anthropic@3.0.118")
-    expect(packageOf("gemini-3.7-flash")).toBe("aisdk:@ai-sdk/google@3.0.123")
-    expect(packageOf("grok-4.6")).toBe("aisdk:@ai-sdk/openai@3.0.113")
-    expect(packageOf("deepseek-flash")).toBe("aisdk:@ai-sdk/openai@3.0.113")
+    expect(packageOf("gpt-5.6-sol")).toBe("@opencode/ai/providers/openai")
+    expect(packageOf("claude-opus-5")).toBe("@opencode/ai/providers/anthropic")
+    expect(packageOf("gemini-3.7-flash")).toBe("@opencode/ai/providers/google")
+    expect(packageOf("grok-4.6")).toBe("@opencode/ai/providers/openai")
+    expect(packageOf("deepseek-flash")).toBe("@opencode/ai/providers/openai")
   })
 })
 
@@ -129,23 +129,23 @@ describe("applyProviders", () => {
     expect(provider("codex-everywhere")).toMatchObject({
       name: "Codex Everywhere",
       activation: "auto",
-      package: "aisdk:@ai-sdk/openai@3.0.113",
+      package: "@opencode/ai/providers/openai",
       body: { store: false },
     })
     expect(provider("codex-everywhere-claude")).toMatchObject({
-      package: "aisdk:@ai-sdk/anthropic@3.0.118",
+      package: "@opencode/ai/providers/anthropic",
     })
     expect(provider("codex-everywhere-gemini")).toMatchObject({
-      package: "aisdk:@ai-sdk/google@3.0.123",
+      package: "@opencode/ai/providers/google",
       settings: { baseURL: "https://codex-easy.ai/v1beta" },
     })
     expect(provider("codex-everywhere-grok")).toMatchObject({
-      package: "aisdk:@ai-sdk/openai@3.0.113",
+      package: "@opencode/ai/providers/openai",
     })
     expect(provider("codex-everywhere-deepseek")).toMatchObject({
       name: "Codex Everywhere · DeepSeek",
       activation: "auto",
-      package: "aisdk:@ai-sdk/openai@3.0.113",
+      package: "@opencode/ai/providers/openai",
       body: { store: false },
     })
 
@@ -235,7 +235,15 @@ describe("applyProviders", () => {
     })
 
     const gpt = modelsOf("codex-everywhere").get("gpt-5.6-sol")!
-    expect(gpt.variants[0].body).toEqual({ reasoning_effort: "low" })
+    // Responses API: o CE ignora `reasoning_effort` no topo; so `reasoning.effort` muda o effort efetivo.
+    expect(gpt.variants[0].body).toEqual({ reasoning: { effort: "low" } })
+  })
+
+  test("claude variants emit output_config.effort (Messages API)", () => {
+    const { editor, modelsOf } = fakeProviderEditor()
+    applyProviders(editor, "test-key", [{ id: "claude-opus-4-8" }])
+    const claude = modelsOf("codex-everywhere-claude").get("claude-opus-4-8")!
+    for (const variant of claude.variants) expect(variant.body).toEqual({ output_config: { effort: variant.id } })
   })
 
   test("deepseek variants emit nested reasoning.effort (top-level is ignored by the CE Responses route)", () => {

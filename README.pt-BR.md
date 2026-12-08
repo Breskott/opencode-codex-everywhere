@@ -24,13 +24,15 @@ O repo tem **três arquivos**:
 
 A Codex Everywhere expõe o mesmo host (`codex-easy.ai`) em três protocolos:
 
-| Família | Endpoint | Modelos | SDK usado |
-| --- | --- | --- | --- |
-| OpenAI | `/v1` (Responses/Chat) | `gpt-*`, `codex-*`, `o*`, outros | `@ai-sdk/openai` |
-| Anthropic | `/v1` (Messages) | `claude-*` | `@ai-sdk/anthropic` |
-| Google | `/v1beta` (API Gemini) | `gemini-*` | `@ai-sdk/google` |
-| xAI | `/v1` (Responses) | `grok-*` | `@ai-sdk/openai` |
-| DeepSeek | `/v1` (Responses) | `deepseek-*` | `@ai-sdk/openai` |
+| Família | Endpoint | Modelos | Provider no OpenCode 2.x (nativo) | SDK no OpenCode 1.x |
+| --- | --- | --- | --- | --- |
+| OpenAI | `/v1` (Responses) | `gpt-*`, `codex-*`, `o*`, outros | `@opencode/ai/providers/openai` | `@ai-sdk/openai` |
+| Anthropic | `/v1` (Messages) | `claude-*` | `@opencode/ai/providers/anthropic` | `@ai-sdk/anthropic` |
+| Google | `/v1beta` (API Gemini) | `gemini-*` | `@opencode/ai/providers/google` | `@ai-sdk/google` |
+| xAI | `/v1` (Responses) | `grok-*` | `@opencode/ai/providers/openai` | `@ai-sdk/openai` |
+| DeepSeek | `/v1` (Responses) | `deepseek-*` | `@opencode/ai/providers/openai` | `@ai-sdk/openai` |
+
+No OpenCode 2.x o plugin usa os **providers nativos embutidos no opencode** (desde o 2.0.5) em vez de pacotes do AI SDK: nada é instalado do npm em runtime, a request não passa pela camada do AI SDK e o próprio opencode monta o prompt (texto, imagem, arquivo, tools). Com isso caem os antigos pins `aisdk:@ai-sdk/*@3.0.x`, que só existiam porque o `@ai-sdk/provider` v4 serializava anexos de imagem/arquivo como `null`. Cada provider também recebe `provider: <id>` nas settings, para o modelo se reportar com o nome certo do provider. Validado ao vivo no OpenCode 2.4.5: texto, imagem anexada, variants de esforço e tool calls.
 
 Quais modelos aparecem depende do **pool atribuído à sua API key** no site (Codex Plus/Pro, Claude Kiro/Max, Grok Heavy, Gemini Antigravity, DeepSeek). Por isso o plugin **descobre os modelos ao vivo** em vez de fixar uma lista:
 
@@ -126,7 +128,7 @@ Pronto. Os providers Codex Everywhere aparecem no seletor de modelos com todos o
 | `CODEX_EVERYWHERE_API_KEY` | sim* | Sua API key do CE |
 | `CODEX_EASY_API_KEY` / `CE_API_KEY` | alternativa | Mesma key, nomes alternativos |
 | `CODEX_EVERYWHERE_BASE_URL` | não | Sobrescreve o host base (padrão `https://codex-easy.ai`, Gemini usa `/v1beta`) |
-| `CODEX_EVERYWHERE_COMPAT` | não | `1` força `@ai-sdk/openai-compatible` (`/v1/chat/completions`) em **todas** as famílias — rota de fuga se um pool rejeitar o SDK nativo. No DeepSeek isso abre mão de tools multi-turno: o chat/completions exige devolver o `reasoning_content` ou retorna HTTP 400 |
+| `CODEX_EVERYWHERE_COMPAT` | não | `1` força Chat Completions (`/v1/chat/completions`) em **todas** as famílias — `@opencode/ai/providers/openai-compatible` no OpenCode 2.x, `@ai-sdk/openai-compatible` no 1.x; as variants mandam `reasoning_effort`. Rota de fuga se um pool rejeitar o protocolo nativo. No DeepSeek isso abre mão de tools multi-turno: o chat/completions exige devolver o `reasoning_content` ou retorna HTTP 400 |
 
 Sem key o plugin só loga um aviso e segue — o OpenCode não quebra.
 
@@ -139,9 +141,9 @@ Sem key o plugin só loga um aviso e segue — o OpenCode não quebra.
 | **Versão do OpenCode** | 1.x (estável) | 2.x (beta) |
 | **API importada** | `import type { Config, Plugin } from "@opencode-ai/plugin"` | `import { define, type CatalogDraft } from "@opencode-ai/plugin/v2/promise"` |
 | **Como os providers registram** | `config.provider[id] = {...}` pelo hook `config` | `ctx.catalog.transform(catalog => ...)` |
-| **Campo do SDK** | `npm: "@ai-sdk/..."` (por provider) | `package: "aisdk:@ai-sdk/..."` (provider + por modelo) |
+| **Campo do SDK** | `npm: "@ai-sdk/..."` (por provider) | `package: "@opencode/ai/providers/..."` (nativo, provider + por modelo) |
 | **Momento da descoberta** | Dentro do `config` no startup, cache em memória de 5 min | Background, sem bloquear, `catalog.reload()` a cada 5 min quando a lista muda |
-| **`variants` (esforço)** | Objeto nomeado `{ low: { reasoningEffort: "low" }, ... }` | Array `{ id, headers: {}, body }` — `reasoning_effort` (OpenAI/xAI/Anthropic), `reasoning.effort` (DeepSeek), `generationConfig.thinkingConfig.thinkingLevel` (Gemini) |
+| **`variants` (esforço)** | Objeto nomeado `{ low: { reasoningEffort: "low" }, ... }` | Array `{ id, headers: {}, body }` — `reasoning.effort` (OpenAI/xAI/DeepSeek), `output_config.effort` (Anthropic), `generationConfig.thinkingConfig.thinkingLevel` (Gemini), `reasoning_effort` (modo compat) |
 | **Formato de `cost`** | Objeto `{ input, output, cache_read, cache_write }` | Array `ModelCost[]` `{ input, output, cache: { read, write } }` |
 | **Se o `/models` falhar** | Provider sobe com lista vazia | Igual; o refresh de 5 min continua tentando |
 
@@ -163,11 +165,13 @@ Ids que o CE tirou do roster (`gpt-5.4`, `gpt-5.4-mini`) ficam em `REMOVED_MODEL
 
 ### Variants por família
 
-Cada variant vira o que o gateway realmente entende:
+Cada variant vira o que o gateway realmente entende (body do OpenCode 2.x; ele é mesclado cru na request):
 
-- **OpenAI / xAI / Anthropic** — `reasoning_effort` no body da request (o CE traduz por família; níveis `low`→`ultra`/`max` conforme o modelo)
-- **DeepSeek** — `reasoning.effort` aninhado na Responses API (`low`, `high`, `max`). Verificado ao vivo: `reasoning_effort` de topo é **ignorado** pela rota Responses do CE, e a rota chat/completions exige devolver o `reasoning_content` em todo turno com tools (HTTP 400 caso contrário) — por isso essa família usa Responses
+- **OpenAI / xAI** — `reasoning.effort` aninhado na Responses API (níveis `low`→`ultra`/`max` conforme o modelo). **Corrigido na 1.3.0:** versões anteriores mandavam `reasoning_effort` de topo, que a rota Responses do CE **ignora** — verificado ao vivo, o esforço efetivo ficava sempre `medium` em qualquer variant (até com valor inválido). Confirmado que `reasoning.effort` muda o esforço efetivo
+- **Anthropic** — `output_config.effort` na Messages API
+- **DeepSeek** — `reasoning.effort` aninhado na Responses API (`low`, `high`, `max`). A rota chat/completions exige devolver o `reasoning_content` em todo turno com tools (HTTP 400 caso contrário) — por isso essa família usa Responses
 - **Gemini** — `generationConfig.thinkingConfig.thinkingLevel` (`minimal`, `low`, `medium`, `high`). Validado ao vivo: `xhigh` é rejeitado com HTTP 400, então as variants do Gemini só expõem os quatro níveis válidos.
+- **`CODEX_EVERYWHERE_COMPAT=1`** — `reasoning_effort` de topo (Chat Completions) em todas as famílias.
 
 > Os preços exibidos na TUI são as taxas dos pools CE acima. Se a sua key estiver num pool diferente (ex.: Claude Max em vez de Kiro), o custo mostrado é uma aproximação — o CE cobra por pool e o `/models` não informa em qual você está.
 
