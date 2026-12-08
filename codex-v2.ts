@@ -299,6 +299,7 @@ const MODELS: Readonly<Record<string, ModelSpec>> = {
 }
 
 const DEFAULT_EFFORTS: readonly string[] = ["low", "medium", "high"]
+const GPT6_EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"]
 
 // Ids que o CE removeu dos pools mas que o /models ainda pode devolver por um
 // tempo — sao filtrados do catalogo pra nao aparecerem no seletor (selecionar
@@ -319,6 +320,10 @@ function specOf(source: CodexModel): ModelSpec {
   const lower = source.id.toLowerCase()
   const context = source.context_length ?? DEFAULT_CONTEXT_TOKENS
   if (lower.includes("image")) return { context, output: 4_096, efforts: [] }
+  // Linha GPT-6.x (6.1-sol, 6.1-terra, 6.2-astra, 6.2-sol, ...): 1.05M de contexto,
+  // 128K de saida e esforcos ate max (testado no gateway: xhigh/max viram o
+  // effort efetivo; valor invalido da 400).
+  if (/^gpt-6([.-]|$)/.test(lower)) return { context: 1_050_000, output: 128_000, efforts: GPT6_EFFORTS }
   if (lower.includes("gemini")) return { context: 1_048_576, output: 65_536, efforts: DEFAULT_EFFORTS }
   if (lower.includes("grok")) return { context: 500_000, output: 128_000, efforts: DEFAULT_EFFORTS }
   if (lower.includes("claude")) return { context: 200_000, output: 64_000, efforts: DEFAULT_EFFORTS }

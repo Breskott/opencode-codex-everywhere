@@ -290,3 +290,14 @@ describe("setupCodexEverywhere", () => {
     expect(added[0].models.some((model) => String(model.id) === "gpt-5.6-luna")).toBe(true)
   })
 })
+
+describe("gpt-6.x heuristic", () => {
+  test.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"])("%s gets efforts up to max and 1.05M context", (id) => {
+    const { editor, modelsOf } = fakeProviderEditor()
+    applyProviders(editor, "test-key", [{ id }])
+    const model = modelsOf("codex-everywhere").get(id)!
+    expect(model.variants.map((v: any) => v.id)).toEqual(["low", "medium", "high", "xhigh", "max"])
+    expect(model.variants.at(-1).body).toEqual({ reasoning: { effort: "max" } })
+    expect(model.limit).toEqual({ context: 1_050_000, output: 128_000 })
+  })
+})
